@@ -1,0 +1,183 @@
+# =====================================================================
+# Full stack: MySQL 8.4 + ChromaDB + Spring Boot backend + React frontend
+#
+# App:        http://localhost:3000
+# Swagger UI: http://localhost:8080/swagger-ui.html
+# =====================================================================
+
+services:
+
+  # -------------------------------------------------------------------
+  # MySQL
+  # -------------------------------------------------------------------
+  mysql:
+    image: mysql:8.4
+    container_name: ara-mysql
+    restart: unless-stopped
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpw}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-report_analyzer}
+      MYSQL_USER: ${MYSQL_USER:-report_analyzer}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-changeit}
+
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --max_connections=200
+      - --innodb_buffer_pool_size=512M
+
+    # Windows host:
+    # localhost:3307 -> Docker MySQL:3306
+    ports:
+      - "3307:3306"
+
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "mysqladmin",
+          "ping",
+          "-h",
+          "127.0.0.1",
+          "-p${MYSQL_ROOT_PASSWORD:-rootpw}"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+
+  # -------------------------------------------------------------------
+  # ChromaDB
+  # -------------------------------------------------------------------
+  chroma:
+    image: chromadb/chroma:1.0.15
+    container_name: ara-chroma
+    restart: unless-stopped
+
+    environment:
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
+      ALLOW_RESET: "FALSE"
+
+    ports:
+      - "${CHROMA_PORT:-8000}:8000"
+
+    volumes:
+      - chroma-data:/data
+
+
+  # -------------------------------------------------------------------
+  # Spring Boot Backend
+  # -------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    container_name: ara-backend
+    restart: unless-stopped
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      chroma:
+        condition: service_started
+
+    environment:
+
+      # MySQL
+      # IMPORTANT:
+      # Inside Docker, MySQL is still running on port 3306.
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-report_analyzer}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8
+
+      DB_USERNAME: ${MYSQL_USER:-report_analyzer}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-changeit}
+
+      # ChromaDB
+      CHROMA_HOST: http://chroma
+      CHROMA_PORT: "8000"
+
+      # Gemini
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY is required}
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET is required}"
+
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-2.5-flash}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-text-embedding-004}
+
+      # CORS
+      CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000}"
+
+      # Authentication
+      AUTH_COOKIE_NAME: ${AUTH_COOKIE_NAME:-ara_refresh}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+      AUTH_COOKIE_SAME_SITE: ${AUTH_COOKIE_SAME_SITE:-Strict}
+      AUTH_COOKIE_HOST_PREFIX: ${AUTH_COOKIE_HOST_PREFIX:-true}
+      AUTH_SESSION_HINT_NAME: ${AUTH_SESSION_HINT_NAME:-ara_session}
+      AUTH_ALLOW_REFRESH_TOKEN_IN_BODY: ${AUTH_ALLOW_REFRESH_TOKEN_IN_BODY:-false}
+
+      # File storage
+      STORAGE_ROOT: /app/data/uploads
+
+      # Logging
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+      # Upload
+      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-25MB}
+
+      # Chroma collection
+      CHROMA_COLLECTION: ${CHROMA_COLLECTION:-report_chunks}
+
+      # RAG
+      RAG_TOP_K: ${RAG_TOP_K:-8}
+      RAG_SIMILARITY_THRESHOLD: ${RAG_SIMILARITY_THRESHOLD:-0.55}
+      RAG_SUMMARY_MAX_CHUNKS: ${RAG_SUMMARY_MAX_CHUNKS:-60}
+      RAG_MEMORY_WINDOW: ${RAG_MEMORY_WINDOW:-20}
+      RAG_QUERY_REWRITE: ${RAG_QUERY_REWRITE:-true}
+
+      # Embeddings
+      CHUNK_SIZE_TOKENS: ${CHUNK_SIZE_TOKENS:-600}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-50}
+
+      # Rate limiting
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_CAPACITY: ${RATE_LIMIT_CAPACITY:-30}
+      RATE_LIMIT_PERIOD: ${RATE_LIMIT_PERIOD:-1m}
+
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+
+    volumes:
+      - uploads:/app/data/uploads
+
+
+  # -------------------------------------------------------------------
+  # React Frontend
+  # -------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    container_name: ara-frontend
+    restart: unless-stopped
+
+    depends_on:
+      - backend
+
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+
+
+# =====================================================================
+# Persistent Docker volumes
+# =====================================================================
+
+volumes:
+  mysql-data:
+  chroma-data:
+  uploads:

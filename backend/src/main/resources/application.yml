@@ -1,0 +1,263 @@
+# =====================================================================
+# AI Report Analyzer - default configuration
+#
+# Nothing secret lives in this file. Every credential is an environment
+# variable placeholder so the same artifact can be promoted unchanged from
+# dev to staging to production - baking secrets into the jar is how they
+# end up in a container registry someone else can pull.
+# =====================================================================
+
+spring:
+  application:
+    name: ai-report-analyzer
+
+  threads:
+    # Virtual threads. On Java 21 this is the single highest-leverage line in
+    # this file for a workload like ours: nearly every request thread spends its
+    # life blocked on a Gemini HTTP call, and platform threads cap concurrency
+    # at the Tomcat pool size (200) for no good reason.
+    virtual:
+      enabled: true
+
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/report_analyzer?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8}
+    username: ${DB_USERNAME:report_analyzer}
+    password: ${DB_PASSWORD:changeit}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # Sized deliberately small. The Hikari authors' guidance is that a pool
+      # much larger than the core count actively hurts throughput; and a pool
+      # bigger than MySQL's max_connections divided by replica count is a
+      # production outage waiting for a deploy.
+      maximum-pool-size: ${DB_POOL_MAX:15}
+      minimum-idle: 5
+      connection-timeout: 20000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      leak-detection-threshold: 30000
+
+  jpa:
+    open-in-view: false          # Explicitly off. Lazy loading in the view layer holds a
+                                 # connection for the whole request and hides N+1 queries.
+    hibernate:
+      ddl-auto: validate         # Flyway owns DDL. `validate` fails fast on drift.
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 50
+          time_zone: UTC
+        order_inserts: true
+        order_updates: true
+        query:
+          in_clause_parameter_padding: true   # Better statement-cache hit rate on IN queries.
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    locations: classpath:db/migration
+    validate-on-migrate: true
+
+  servlet:
+    multipart:
+      # Must be >= app.ingestion.max-file-size or the container rejects the upload
+      # before the application ever sees it, producing a confusing generic 500.
+      max-file-size: ${MAX_UPLOAD_SIZE:25MB}
+      max-request-size: ${MAX_UPLOAD_SIZE:25MB}
+      file-size-threshold: 2MB
+
+  # -------------------------------------------------------------------
+  # Spring AI
+  # -------------------------------------------------------------------
+  ai:
+    google:
+      genai:
+        # Direct Gemini Developer API. Set vertex-ai: true (plus project-id and
+        # location) to route through Vertex AI instead, which is the right choice
+        # for enterprise deployments that need VPC-SC, CMEK, data residency, and
+        # IAM-based auth rather than a long-lived API key.
+        api-key: ${GEMINI_API_KEY}
+        vertex-ai: ${GEMINI_USE_VERTEX:false}
+        project-id: ${GOOGLE_CLOUD_PROJECT:}
+        location: ${GOOGLE_CLOUD_LOCATION:us-central1}
+        chat:
+          options:
+            model: ${GEMINI_CHAT_MODEL:gemini-2.5-flash}
+            # Low temperature is not a stylistic preference here. Grounded
+            # extraction from a financial report is a precision task; sampling
+            # creativity shows up as invented figures.
+            temperature: 0.1
+            max-output-tokens: 4096
+        embedding:
+          # NOT inherited from the block above. Chat reads its credentials from
+          # `spring.ai.google.genai.*`; the embedding autoconfiguration binds a
+          # completely separate `spring.ai.google.genai.embedding.*` prefix.
+          #
+          # Leave api-key blank here and the embedding connection falls back to
+          # Vertex AI mode and aborts startup with:
+          #   IllegalArgumentException: Google GenAI project-id must be set!
+          # even though the chat model is configured correctly and working. Duplicating
+          # the key looks redundant; it is required.
+          api-key: ${GEMINI_API_KEY}
+          vertex-ai: ${GEMINI_USE_VERTEX:false}
+          project-id: ${GOOGLE_CLOUD_PROJECT:}
+          location: ${GOOGLE_CLOUD_LOCATION:us-central1}
+          text:
+            # Only three values are recognised by GoogleGenAiTextEmbeddingModelName in
+            # spring-ai-google-genai-embedding:2.0.0:
+            #   text-embedding-004               (768 dims, English)
+            #   text-multilingual-embedding-002  (768 dims, multilingual)
+            #   gemini-embedding-001             (larger, stronger retrieval quality)
+            # Newer Gemini embedding names that exist on the API are NOT wired into this
+            # release; passing one is an unsupported-model error at request time.
+            #
+            # Changing this value - or the dimensionality - invalidates every vector
+            # already in Chroma. Vectors from two different models are not comparable,
+            # and mixing them silently degrades retrieval instead of failing. Switching
+            # means: new collection, full re-ingest.
+            model: ${GEMINI_EMBEDDING_MODEL:text-embedding-004}
+            # Task type is deliberately unset. Gemini supports asymmetric embeddings
+            # (RETRIEVAL_DOCUMENT when indexing, RETRIEVAL_QUERY when searching), which
+            # measurably improves retrieval - but a single global property applies the
+            # same task type to both sides, which defeats the point. Set it per-call via
+            # GoogleGenAiTextEmbeddingOptions if you want the asymmetric gain.
+
+    vectorstore:
+      chroma:
+        client:
+          host: ${CHROMA_HOST:http://localhost}
+          port: ${CHROMA_PORT:8000}
+        collection-name: ${CHROMA_COLLECTION:report_chunks}
+        # Creates the collection on startup if absent. Safe here because Chroma
+        # collections are cheap and idempotent, unlike relational DDL.
+        initialize-schema: true
+
+    chat:
+      memory:
+        repository:
+          jdbc:
+            # Flyway created SPRING_AI_CHAT_MEMORY in V1__init.sql. Letting Spring AI
+            # also try would put two owners on one table.
+            initialize-schema: never
+
+# ---------------------------------------------------------------------
+# Application settings
+# ---------------------------------------------------------------------
+app:
+  jwt:
+    # 32+ bytes of real entropy, HS256. Generate with:
+    #   openssl rand -base64 48
+    # There is intentionally no default: the app must fail to start rather than
+    # boot with a well-known signing key that anyone can forge tokens against.
+    secret: ${JWT_SECRET}
+    issuer: ${JWT_ISSUER:ai-report-analyzer}
+    access-token-ttl: ${JWT_ACCESS_TTL:15m}
+    refresh-token-ttl: ${JWT_REFRESH_TTL:7d}
+
+  auth:
+    cookie:
+      # The refresh token lives in an httpOnly cookie so that browser JavaScript - and
+      # therefore any XSS payload - cannot read it and replay it later off-device.
+      name: ${AUTH_COOKIE_NAME:ara_refresh}
+      # Set to false ONLY for plain-HTTP local development. When false the __Host-
+      # prefix is dropped automatically, because browsers silently discard a __Host-
+      # cookie that is not Secure and login would appear to work while never sticking.
+      secure: ${AUTH_COOKIE_SECURE:true}
+      # Strict is safe here: the cookie is used by a same-site XHR from an already-loaded
+      # page, never by a top-level navigation arriving from an external link.
+      same-site: ${AUTH_COOKIE_SAME_SITE:Strict}
+      # __Host- forbids a Domain attribute and forces Path=/, so a compromised sibling
+      # subdomain cannot overwrite the cookie and force the victim into another session.
+      host-prefix: ${AUTH_COOKIE_HOST_PREFIX:true}
+      # Non-secret companion cookie, readable by JS, that tells the SPA whether attempting
+      # a refresh on cold start is worthwhile. Holds "1", never a token.
+      session-hint-name: ${AUTH_SESSION_HINT_NAME:ara_session}
+      # Leave false. Enabling it returns the refresh token in JSON as well, which hands it
+      # back to the script context the cookie exists to protect it from. Intended only for
+      # native or CLI clients that cannot keep a cookie jar.
+      allow-refresh-token-in-body: ${AUTH_ALLOW_REFRESH_TOKEN_IN_BODY:false}
+
+  cors:
+    # Explicit allow-list. Never "*" together with credentials - the browser
+    # rejects that combination, and wildcarding origins on an authenticated API
+    # is an open door for CSRF-style abuse from any page on the internet.
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+
+  ingestion:
+    storage-root: ${STORAGE_ROOT:./data/uploads}
+    max-file-size: ${MAX_UPLOAD_SIZE:25MB}
+    chunk-size-tokens: ${CHUNK_SIZE_TOKENS:600}
+    min-chunk-length-to-embed: 40
+    embedding-batch-size: ${EMBEDDING_BATCH_SIZE:50}
+    allowed-content-types:
+      - application/pdf
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+      - application/vnd.openxmlformats-officedocument.presentationml.presentation
+      - application/msword
+      - text/plain
+      - text/markdown
+      - text/csv
+
+  rag:
+    top-k: ${RAG_TOP_K:8}
+    # 0.55 is a starting point, not a truth. The correct value depends on your
+    # embedding model and corpus; tune it against a labelled question set and
+    # watch both recall and context pollution.
+    similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.55}
+    query-rewrite-enabled: ${RAG_QUERY_REWRITE:true}
+    allow-empty-context: false
+    chat-memory-max-messages: ${RAG_MEMORY_WINDOW:20}
+    summary-max-chunks: ${RAG_SUMMARY_MAX_CHUNKS:60}
+
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    capacity: ${RATE_LIMIT_CAPACITY:30}
+    refill-period: ${RATE_LIMIT_PERIOD:1m}
+
+# ---------------------------------------------------------------------
+# Observability
+# ---------------------------------------------------------------------
+management:
+  endpoints:
+    web:
+      exposure:
+        # Only what is needed. Exposing "*" publishes /actuator/env and
+        # /actuator/configprops, which will happily print your configuration
+        # keys to anyone who can reach the port.
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true            # /readiness and /liveness for Kubernetes.
+      show-details: when-authorized
+  metrics:
+    tags:
+      application: ai-report-analyzer
+
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: never       # Never leak stack traces or internal messages to clients.
+    include-stacktrace: never
+  shutdown: graceful             # Drain in-flight requests instead of killing them mid-embed.
+  compression:
+    enabled: true
+    mime-types: application/json,application/problem+json
+  tomcat:
+    max-swallow-size: 30MB       # Must exceed max upload or rejected uploads reset the connection.
+
+logging:
+  level:
+    root: INFO
+    com.surajpillai.reportanalyzer: ${LOG_LEVEL:INFO}
+    # Deliberately off by default. Spring AI's logging advisor prints full
+    # prompts, which for this application means document contents in the log
+    # aggregator - a data-residency and PII problem, not a debugging convenience.
+    org.springframework.ai.chat.client.advisor: WARN
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    # Turn this off in production, or put it behind authentication. A public
+    # schema of every endpoint is free reconnaissance.
+    enabled: ${SWAGGER_ENABLED:true}

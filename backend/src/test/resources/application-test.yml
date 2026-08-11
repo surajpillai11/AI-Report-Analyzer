@@ -1,0 +1,52 @@
+# Fast wiring test profile.
+#
+# No MySQL, no Chroma, no Gemini.
+# The purpose of this profile is to verify that the Spring bean graph
+# is complete and consistent.
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:wiring;DB_CLOSE_DELAY=-1;MODE=MySQL
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+
+  flyway:
+    enabled: false
+
+  ai:
+    chat:
+      memory:
+        repository:
+          jdbc:
+            initialize-schema: always
+
+
+app:
+  jwt:
+    secret: test-only-secret-value-that-is-long-enough-for-hs256-abcdefgh
+    issuer: ai-report-analyzer-test
+    access-token-ttl: 15m
+    refresh-token-ttl: 7d
+
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+
+  ingestion:
+    storage-root: ./target/test-uploads
+
+  rate-limit:
+    enabled: false
+
+
+logging:
+  level:
+    org.springframework.ai: WARN

@@ -3,6 +3,11 @@
 -- MySQL 8.x / InnoDB / utf8mb4
 -- =====================================================================
 
+
+-- =====================================================================
+-- 1. Application Users
+-- =====================================================================
+
 CREATE TABLE app_user (
     id            VARCHAR(36)  NOT NULL,
     email         VARCHAR(320) NOT NULL,
@@ -12,13 +17,20 @@ CREATE TABLE app_user (
     enabled       BIT(1)       NOT NULL DEFAULT b'1',
     created_at    DATETIME(6)  NOT NULL,
 
-    CONSTRAINT pk_app_user PRIMARY KEY (id),
+    CONSTRAINT pk_app_user
+        PRIMARY KEY (id),
 
-    CONSTRAINT uk_app_user_email UNIQUE (email)
+    CONSTRAINT uk_app_user_email
+        UNIQUE (email)
+
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_unicode_ci;
 
+
+-- =====================================================================
+-- 2. Report Documents
+-- =====================================================================
 
 CREATE TABLE report_document (
     id                VARCHAR(36)  NOT NULL,
@@ -36,7 +48,8 @@ CREATE TABLE report_document (
     updated_at        DATETIME(6)  NOT NULL,
     version           BIGINT       NOT NULL DEFAULT 0,
 
-    CONSTRAINT pk_report_document PRIMARY KEY (id),
+    CONSTRAINT pk_report_document
+        PRIMARY KEY (id),
 
     CONSTRAINT uk_document_owner_hash
         UNIQUE (owner_id, content_hash),
@@ -45,6 +58,7 @@ CREATE TABLE report_document (
         FOREIGN KEY (owner_id)
         REFERENCES app_user (id)
         ON DELETE CASCADE
+
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_unicode_ci;
@@ -53,12 +67,13 @@ CREATE TABLE report_document (
 CREATE INDEX ix_document_owner_created
     ON report_document (owner_id, created_at DESC);
 
-CREATE INDEX ix_document_owner
-    ON report_document (owner_id);
-
 CREATE INDEX ix_document_status
     ON report_document (status);
 
+
+-- =====================================================================
+-- 3. Document Summary
+-- =====================================================================
 
 CREATE TABLE document_summary (
     id                VARCHAR(36)  NOT NULL,
@@ -70,12 +85,19 @@ CREATE TABLE document_summary (
     chunks_considered INT          NULL,
     created_at        DATETIME(6)  NOT NULL,
 
-    CONSTRAINT pk_document_summary PRIMARY KEY (id),
+    CONSTRAINT pk_document_summary
+        PRIMARY KEY (id),
 
     CONSTRAINT fk_summary_document
         FOREIGN KEY (document_id)
         REFERENCES report_document (id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_summary_owner
+        FOREIGN KEY (owner_id)
+        REFERENCES app_user (id)
         ON DELETE CASCADE
+
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_unicode_ci;
@@ -88,40 +110,23 @@ CREATE INDEX ix_summary_owner
     ON document_summary (owner_id);
 
 
+-- =====================================================================
+-- 4. Document Summary Findings
+-- =====================================================================
+
 CREATE TABLE document_summary_finding (
-    summary_id VARCHAR(36)    NOT NULL,
-    finding    VARCHAR(1000)  NULL,
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    summary_id VARCHAR(36)  NOT NULL,
+    finding    VARCHAR(1000) NULL,
+
+    CONSTRAINT pk_finding
+        PRIMARY KEY (id),
 
     CONSTRAINT fk_finding_summary
         FOREIGN KEY (summary_id)
         REFERENCES document_summary (id)
         ON DELETE CASCADE
-) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4
-  COLLATE = utf8mb4_unicode_ci;
 
-
-CREATE TABLE document_summary_risk (
-    summary_id VARCHAR(36)    NOT NULL,
-    risk       VARCHAR(1000)  NULL,
-
-    CONSTRAINT fk_risk_summary
-        FOREIGN KEY (summary_id)
-        REFERENCES document_summary (id)
-        ON DELETE CASCADE
-) ENGINE = InnoDB
-  DEFAULT CHARSET = utf8mb4
-  COLLATE = utf8mb4_unicode_ci;
-
-
-CREATE TABLE document_summary_action (
-    summary_id VARCHAR(36)    NOT NULL,
-    action     VARCHAR(1000)  NULL,
-
-    CONSTRAINT fk_action_summary
-        FOREIGN KEY (summary_id)
-        REFERENCES document_summary (id)
-        ON DELETE CASCADE
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_unicode_ci;
@@ -130,12 +135,62 @@ CREATE TABLE document_summary_action (
 CREATE INDEX ix_finding_summary
     ON document_summary_finding (summary_id);
 
+
+-- =====================================================================
+-- 5. Document Summary Risks
+-- =====================================================================
+
+CREATE TABLE document_summary_risk (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    summary_id VARCHAR(36)  NOT NULL,
+    risk       VARCHAR(1000) NULL,
+
+    CONSTRAINT pk_risk
+        PRIMARY KEY (id),
+
+    CONSTRAINT fk_risk_summary
+        FOREIGN KEY (summary_id)
+        REFERENCES document_summary (id)
+        ON DELETE CASCADE
+
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_unicode_ci;
+
+
 CREATE INDEX ix_risk_summary
     ON document_summary_risk (summary_id);
+
+
+-- =====================================================================
+-- 6. Document Summary Actions
+-- =====================================================================
+
+CREATE TABLE document_summary_action (
+    id         BIGINT       NOT NULL AUTO_INCREMENT,
+    summary_id VARCHAR(36)  NOT NULL,
+    action     VARCHAR(1000) NULL,
+
+    CONSTRAINT pk_action
+        PRIMARY KEY (id),
+
+    CONSTRAINT fk_action_summary
+        FOREIGN KEY (summary_id)
+        REFERENCES document_summary (id)
+        ON DELETE CASCADE
+
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_unicode_ci;
+
 
 CREATE INDEX ix_action_summary
     ON document_summary_action (summary_id);
 
+
+-- =====================================================================
+-- 7. Chat Conversations
+-- =====================================================================
 
 CREATE TABLE chat_conversation (
     id              VARCHAR(36)  NOT NULL,
@@ -145,7 +200,8 @@ CREATE TABLE chat_conversation (
     created_at      DATETIME(6)  NOT NULL,
     last_message_at DATETIME(6)  NOT NULL,
 
-    CONSTRAINT pk_chat_conversation PRIMARY KEY (id),
+    CONSTRAINT pk_chat_conversation
+        PRIMARY KEY (id),
 
     CONSTRAINT fk_conversation_owner
         FOREIGN KEY (owner_id)
@@ -156,6 +212,7 @@ CREATE TABLE chat_conversation (
         FOREIGN KEY (document_id)
         REFERENCES report_document (id)
         ON DELETE SET NULL
+
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_unicode_ci;
@@ -169,7 +226,7 @@ CREATE INDEX ix_conversation_document
 
 
 -- =====================================================================
--- Spring AI JDBC Chat Memory
+-- 8. Spring AI JDBC Chat Memory
 -- =====================================================================
 
 CREATE TABLE IF NOT EXISTS SPRING_AI_CHAT_MEMORY (
@@ -184,6 +241,7 @@ CREATE TABLE IF NOT EXISTS SPRING_AI_CHAT_MEMORY (
 
     INDEX SPRING_AI_CHAT_MEMORY_CONVERSATION_ID_SEQUENCE_ID_IDX
         (conversation_id, sequence_id)
+
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_unicode_ci;

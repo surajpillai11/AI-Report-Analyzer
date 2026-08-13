@@ -46,7 +46,7 @@ public class DocumentSummary {
     private String headline;
 
     @Lob
-    @Column(name = "executive_summary", nullable = false)
+    @Column(name = "executive_summary", nullable = false, columnDefinition = "TEXT")
     private String executiveSummary;
 
     @ElementCollection(fetch = FetchType.EAGER)

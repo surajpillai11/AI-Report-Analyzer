@@ -23,7 +23,10 @@
 
     <properties>
         <java.version>21</java.version>
-        <spring-ai.version>1.0.0-M5</spring-ai.version>
+        <!-- 1.0.0-M5 is a milestone build; the Chroma vector-store starter
+             was renamed/republished under GA releases on Maven Central.
+             Using a stable GA version fixes the "could not be resolved" error. -->
+        <spring-ai.version>1.1.8</spring-ai.version>
         <springdoc.version>2.8.4</springdoc.version>
         <lombok.version>1.18.36</lombok.version>
         <maven.compiler.parameters>true</maven.compiler.parameters>
@@ -91,22 +94,37 @@
 
         <dependency>
             <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-database-mysql</artifactId>
-            <version>${flyway.version}</version>
+            <artifactId>flyway-mysql</artifactId>
         </dependency>
 
-        <!-- Spring AI - Gemini -->
+        <!-- Spring AI - Gemini (Google GenAI) -->
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-starter-model-google-genai</artifactId>
-            <version>${spring-ai.version}</version>
         </dependency>
 
-        <!-- ChromaDB -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-google-genai-embedding</artifactId>
+        </dependency>
+
+        <!-- Spring AI - ChromaDB -->
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-starter-vector-store-chroma</artifactId>
-            <version>${spring-ai.version}</version>
+        </dependency>
+
+        <!-- Spring AI - RAG building blocks (RetrievalAugmentationAdvisor, query transformers,
+             document retrievers, etc.) - this is a separate module from the core starters -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-rag</artifactId>
+        </dependency>
+
+        <!-- Spring AI - Tika document reader (TikaDocumentReader) - also a separate module -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-tika-document-reader</artifactId>
         </dependency>
 
         <!-- Observability -->
@@ -167,28 +185,8 @@
 
     </dependencies>
 
-    <!-- Spring Milestone Repository for Spring AI artifacts -->
-    <repositories>
-        <repository>
-            <id>spring-milestones</id>
-            <name>Spring Milestones</name>
-            <url>https://repo.spring.io/milestone</url>
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </repository>
-    </repositories>
-
-    <pluginRepositories>
-        <pluginRepository>
-            <id>spring-milestones</id>
-            <name>Spring Milestones</name>
-            <url>https://repo.spring.io/milestone</url>
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </pluginRepository>
-    </pluginRepositories>
+    <!-- No milestone repository needed anymore: spring-ai 1.1.8 is a GA
+         release published on Maven Central, which Maven uses by default. -->
 
     <build>
         <plugins>

@@ -15,10 +15,10 @@ WORKDIR /build
 # Docker caches this layer as long as pom.xml is unchanged, so an ordinary code
 # change rebuilds in seconds instead of re-downloading the world.
 COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
+RUN mvn -B dependency:resolve || true
 
 COPY src ./src
-RUN mvn -B -q clean package -DskipTests
+RUN mvn -B -U clean package -DskipTests
 
 # ---------- Stage 2: runtime ----------
 # JRE, not JDK: no compiler or debug tooling in production.
@@ -47,7 +47,7 @@ ENV JAVA_OPTS="-XX:MaxRAMPercentage=70 -XX:InitialRAMPercentage=40 \
 # Uses the Actuator readiness probe rather than a raw TCP check: the port is
 # open long before Flyway has migrated and the AI beans are wired.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
-  CMD wget -q --spider http://localhost:8080/actuator/health/readiness || exit 1
+  CMD wget -qO- http://localhost:8080/actuator/health/readiness || exit 1
 
 # exec form via sh -c so JAVA_OPTS expands, while the JVM still receives SIGTERM
 # for the graceful shutdown configured in application.yml.

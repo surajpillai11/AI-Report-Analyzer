@@ -49,7 +49,7 @@ public class ReportDocument {
     @Column(name = "size_bytes", nullable = false)
     private long sizeBytes;
 
-    @Column(name = "content_hash", nullable = false, length = 64)
+    @Column(name = "content_hash", nullable = false, length = 64, columnDefinition = "CHAR(64)")
     private String contentHash;
 
     @Column(name = "storage_key", nullable = false, length = 512)
@@ -66,7 +66,7 @@ public class ReportDocument {
     private Long characterCount;
 
     @Lob
-    @Column(name = "failure_reason")
+    @Column(name = "failure_reason", columnDefinition = "TEXT")
     private String failureReason;
 
     @Column(name = "created_at", nullable = false, updatable = false)

@@ -81,7 +81,7 @@ spring:
         location: ${GOOGLE_CLOUD_LOCATION:us-central1}
         chat:
           options:
-            model: ${GEMINI_CHAT_MODEL:gemini-2.5-flash}
+            model: ${GEMINI_CHAT_MODEL:gemini-2.0-flash}
             # Low temperature is not a stylistic preference here. Grounded
             # extraction from a financial report is a precision task; sampling
             # creativity shows up as invented figures.
